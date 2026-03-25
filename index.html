@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Collecte de données terrain</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        /* ---------- Simple mobile‑first layout ---------- */
+        
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            margin: 0;
+            padding: 1rem;
+            background: #f7f7f7;
+        }
+        
+        h1 {
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        label {
+            display: block;
+            margin-top: 1rem;
+            font-weight: bold;
+        }
+        
+        select,
+        input[type=text],
+        button {
+            width: 100%;
+            padding: .6rem;
+            font-size: 1rem;
+            margin-top: .3rem;
+            box-sizing: border-box;
+        }
+        
+        button {
+            background: #0066cc;
+            color: #fff;
+            border: none;
+            border-radius: .3rem;
+            cursor: pointer;
+        }
+        
+        button:disabled {
+            background: #aaa;
+            cursor: default;
+        }
+        
+        .msg {
+            margin-top: 1rem;
+            color: #c00;
+        }
+        
+        .coords {
+            margin-top: .5rem;
+            font-size: .9rem;
+            color: #555;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Collecte de données terrain</h1>
+
+    <label for="agence">Agence</label>
+    <select id="agence"><option value="">Chargement…</option></select>
+
+    <label for="secteur">Secteur</label>
+    <select id="secteur" disabled>
+    <option value="">Sélectionnez d’abord une agence</option>
+</select>
+
+    <label for="magasin">Magasin</label>
+    <select id="magasin">
+    <option value="">--Choisir--</option>
+    <option value="Marjane">Marjane</option>
+    <option value="BIM">BIM</option>
+    <option value="Carrefour">Carrefour</option>
+    <option value="Autre">Autre</option>
+</select>
+
+    <label>Coordonnées GPS</label>
+    <button id="btnLocation">Obtenir la position</button>
+    <div class="coords" id="coords">Lat : — , Lng : —</div>
+
+    <button id="btnSubmit" disabled>Envoyer</button>
+
+    <div class="msg" id="msg"></div>
+
+    <script>
+        /* -------------------------------------------------
+                   Configuration – replace with your own Web‑App URL
+                   ------------------------------------------------- */
+        const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzFtbNlg6cOE6l6dcfy3d_ExNTx1r_y3Tq45WeUfd6YO-sqIgLxTJvLoKQjPKQSWkck/exec';
+
+        /* -------------------------------------------------
+           Helper: simple wrapper around fetch that adds CORS
+           ------------------------------------------------- */
+        async function callBackend(action, params = {}, method = 'GET', body = null) {
+            const url = new URL(WEBAPP_URL);
+            url.searchParams.append('action', action);
+            Object.keys(params).forEach(k => url.searchParams.append(k, params[k]));
+
+            const options = {
+                method,
+                headers: {
+                    'Content-Type': 'application/json'
+                }
+            };
+            if (body) options.body = JSON.stringify(body);
+
+            const response = await fetch(url, options);
+            if (!response.ok) throw new Error(`Serveur : ${response.status}`);
+            return response.json();
+        }
+
+        /* -------------------------------------------------
+           Populate Agences on page load
+           ------------------------------------------------- */
+        document.addEventListener('DOMContentLoaded', async() => {
+            try {
+                const data = await callBackend('getAgences');
+                const sel = document.getElementById('agence');
+                sel.innerHTML = '<option value="">--Sélectionner--</option>';
+                data.forEach(a => {
+                    const opt = document.createElement('option');
+                    opt.value = a.id;
+                    opt.textContent = a.nom;
+                    sel.appendChild(opt);
+                });
+            } catch (e) {
+                showMsg('Impossible de charger les agences.', true);
+                console.error(e);
+            }
+        });
+
+        /* -------------------------------------------------
+           When an agence is chosen, load its secteurs
+           ------------------------------------------------- */
+        document.getElementById('agence').addEventListener('change', async(e) => {
+            const agenceId = e.target.value;
+            const secteurSel = document.getElementById('secteur');
+            secteurSel.disabled = true;
+            secteurSel.innerHTML = '<option value="">Chargement…</option>';
+
+            if (!agenceId) {
+                secteurSel.innerHTML = '<option value="">Sélectionnez d’abord une agence</option>';
+                return;
+            }
+
+            try {
+                const secteurs = await callBackend('getSecteurs', {
+                    agenceId
+                });
+                secteurSel.innerHTML = '<option value="">--Sélectionner--</option>';
+                secteurs.forEach(s => {
+                    const opt = document.createElement('option');
+                    opt.value = s.id;
+                    opt.textContent = s.nom;
+                    secteurSel.appendChild(opt);
+                });
+                secteurSel.disabled = false;
+            } catch (e) {
+                showMsg('Erreur lors du chargement des secteurs.', true);
+                console.error(e);
+            }
+        });
+
+        /* -------------------------------------------------
+           GPS location
+           ------------------------------------------------- */
+        let currentLat = null,
+            currentLng = null;
+        document.getElementById('btnLocation').addEventListener('click', () => {
+            if (!navigator.geolocation) {
+                showMsg('La géolocalisation n’est pas supportée par votre navigateur.', true);
+                return;
+            }
+            navigator.geolocation.getCurrentPosition(
+                pos => {
+                    currentLat = pos.coords.latitude.toFixed(6);
+                    currentLng = pos.coords.longitude.toFixed(6);
+                    document.getElementById('coords').textContent = `Lat : ${currentLat} , Lng : ${currentLng}`;
+                    document.getElementById('btnSubmit').disabled = false;
+                },
+                err => {
+                    showMsg('Impossible d’obtenir la position : ' + err.message, true);
+                }, {
+                    enableHighAccuracy: true,
+                    timeout: 15000
+                }
+            );
+        });
+
+        /* -------------------------------------------------
+           Form submit
+           ------------------------------------------------- */
+        document.getElementById('btnSubmit').addEventListener('click', async() => {
+            const agenceId = document.getElementById('agence').value;
+            const secteurId = document.getElementById('secteur').value;
+            const magasin = document.getElementById('magasin').value;
+
+            // -------- Simple validation --------
+            if (!agenceId || !secteurId || !magasin) {
+                showMsg('Tous les champs doivent être remplis.', true);
+                return;
+            }
+            if (currentLat === null || currentLng === null) {
+                showMsg('Vous devez obtenir la position GPS avant d’envoyer.', true);
+                return;
+            }
+
+            const payload = {
+                agenceId,
+                secteurId,
+                magasin,
+                lat: currentLat,
+                lng: currentLng
+            };
+
+            try {
+                const result = await callBackend('saveData', {}, 'POST', payload);
+                if (result.status === 'ok') {
+                    showMsg('Données enregistrées avec succès.', false);
+                    // reset form for next entry
+                    document.getElementById('btnSubmit').disabled = true;
+                    document.getElementById('coords').textContent = 'Lat : — , Lng : —';
+                    currentLat = currentLng = null;
+                } else {
+                    throw new Error(result.message);
+                }
+            } catch (e) {
+                showMsg('Erreur d’enregistrement : ' + e.message, true);
+                console.error(e);
+            }
+        });
+
+        /* -------------------------------------------------
+           Utility – show message
+           ------------------------------------------------- */
+        function showMsg(txt, isError) {
+            const el = document.getElementById('msg');
+            el.textContent = txt;
+            el.style.color = isError ? '#c00' : '#090';
+        }
+    </script>
+</body>
+
+</html>

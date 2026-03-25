@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Carte des relevés terrain</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-sA+e6kWf5BsENFHE9//7vhcYmA71E4D7el6rc1X+53g=" crossorigin="" />
+
+    <style>
+        body,
+        html {
+            margin: 0;
+            height: 100%;
+        }
+        
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="map"></div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-o8+QZcY8JQzN96HcE2V4cK5C6/5E3k5/2K/Qg3g3k7U=" crossorigin=""></script>
+
+    <script>
+        /* -------------------------------------------------
+           Configuration – same URL as in the form page
+           ------------------------------------------------- */
+        const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzFtbNlg6cOE6l6dcfy3d_ExNTx1r_y3Tq45WeUfd6YO-sqIgLxTJvLoKQjPKQSWkck/exec';
+
+        /* -------------------------------------------------
+           Simple GET wrapper (no body needed)
+           ------------------------------------------------- */
+        async function getData(action, params = {}) {
+            const url = new URL(WEBAPP_URL);
+            url.searchParams.append('action', action);
+            Object.entries(params).forEach(([k, v]) => url.searchParams.append(k, v));
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error(`Erreur serveur ${resp.status}`);
+            return resp.json();
+        }
+
+        /* -------------------------------------------------
+           Initialise Leaflet centred on Morocco
+           ------------------------------------------------- */
+        const map = L.map('map').setView([31.79, -7.09], 6); // Morocco centre
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        /* -------------------------------------------------
+           Load markers from the sheet
+           ------------------------------------------------- */
+        (async() => {
+            try {
+                const data = await getData('getData');
+                data.forEach(row => {
+                    const marker = L.marker([row.lat, row.lng]).addTo(map);
+                    const popup = `
+                <strong>Magasin :</strong> ${row.magasin}<br/>
+                <strong>Secteur :</strong> ${row.secteur}<br/>
+                <strong>Agence :</strong> ${row.agence}<br/>
+                <strong>Date :</strong> ${row.date}
+            `;
+                    marker.bindPopup(popup);
+                });
+            } catch (e) {
+                console.error('Impossible de charger les points :', e);
+                alert('Erreur lors du chargement des données cartographiques.');
+            }
+        })();
+    </script>
+</body>
+
+</html>
